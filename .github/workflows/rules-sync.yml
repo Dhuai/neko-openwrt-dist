@@ -1,0 +1,160 @@
+name: Weekly Curated Rules Sync
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      allow_drop:
+        description: "Bypass circuit-breaker drop threshold (for intentional rule trims)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync-curated-rules:
+    name: Collect, Clean, Compile & Publish Neko Rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install official sing-box v1.14.8 (linux/amd64)
+        run: |
+          SB_VER="1.14.8"
+          curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SB_VER}/sing-box-${SB_VER}-linux-amd64.tar.gz" -o /tmp/sing-box.tar.gz
+          tar -xzf /tmp/sing-box.tar.gz -C /tmp
+          chmod +x "/tmp/sing-box-${SB_VER}-linux-amd64/sing-box"
+          "/tmp/sing-box-${SB_VER}-linux-amd64/sing-box" version
+
+      - name: Download previous manifest for circuit-breaker (if present)
+        run: |
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/rules-latest/rules-manifest.json" -o /tmp/prev-manifest.json || rm -f /tmp/prev-manifest.json
+
+      - name: Collect, clean, canonicalize & compile all 51 SRS + Neko DNS adblock
+        id: curate
+        run: |
+          ARGS=(
+            tools/sync_upstream_rules.py
+            --out dist/rules
+            --tier full
+            --sing-box /tmp/sing-box-1.14.8-linux-amd64/sing-box
+            --overrides rules/overrides.json
+          )
+          if [ -s /tmp/prev-manifest.json ]; then
+            ARGS+=(--prev-manifest /tmp/prev-manifest.json)
+          fi
+          if [ "${{ inputs.allow_drop }}" = "true" ]; then
+            ARGS+=(--allow-drop)
+          fi
+          python3 "${ARGS[@]}"
+
+      - name: Package tiered tarballs (lite / standard / full) & SHA256SUMS
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil, tarfile
+
+          rules_dir = pathlib.Path("dist/rules")
+          out_dir = pathlib.Path("dist/release-rules")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          manifest = json.loads((rules_dir / "rules-manifest.json").read_text(encoding="utf-8"))
+          tier_rank = {"lite": 1, "standard": 2, "full": 3}
+
+          for tier, max_rank in tier_rank.items():
+              subset = [r for r in manifest["rules"] if tier_rank[r["tier"]] <= max_rank]
+              tier_manifest = {
+                  **manifest,
+                  "tier": tier,
+                  "count": len(subset),
+                  "rules": subset,
+              }
+              tm_path = out_dir / f"rules-manifest-{tier}.json"
+              tm_path.write_text(json.dumps(tier_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+              tar_path = out_dir / f"neko-srs-{tier}.tar.gz"
+              with tarfile.open(tar_path, "w:gz") as tf:
+                  tf.add(tm_path, arcname="rules-manifest.json")
+                  for item in subset:
+                      tf.add(rules_dir / item["file"], arcname=item["file"])
+                  if tier == "full" and manifest.get("dnsFilter"):
+                      tf.add(rules_dir / "dns/neko-adblock.txt", arcname="dns/neko-adblock.txt")
+                      if (rules_dir / "dns/neko-adblock.srs").is_file():
+                          tf.add(rules_dir / "dns/neko-adblock.srs", arcname="dns/neko-adblock.srs")
+              print(f"Packed {tar_path.name}: {len(subset)} rules, {tar_path.stat().st_size:,d} bytes")
+
+          # Copy individual .srs & DNS filter files for direct per-file router downloads
+          for item in manifest["rules"]:
+              src = rules_dir / item["file"]
+              shutil.copy2(src, out_dir / src.name)
+          shutil.copy2(rules_dir / "dns/neko-adblock.txt", out_dir / "neko-adblock.txt")
+          if (rules_dir / "dns/neko-adblock.srs").is_file():
+              shutil.copy2(rules_dir / "dns/neko-adblock.srs", out_dir / "neko-adblock.srs")
+          shutil.copy2(rules_dir / "rules-manifest.json", out_dir / "rules-manifest.json")
+
+          lines = []
+          for f in sorted(out_dir.iterdir()):
+              if f.name == "SHA256SUMS" or f.name.startswith("rules-manifest-"):
+                  continue
+              digest = hashlib.sha256(f.read_bytes()).hexdigest()
+              lines.append(f"{digest}  {f.name}")
+          (out_dir / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(f"SHA256SUMS generated with {len(lines)} files.")
+          PY
+
+      - name: Publish clean rules-data branch (CDN / jsDelivr mirror)
+        run: |
+          STAGE=$(mktemp -d)
+          cp -r dist/rules/srs "$STAGE/srs"
+          cp -r dist/rules/dns "$STAGE/dns"
+          cp dist/rules/rules-manifest.json "$STAGE/rules-manifest.json"
+          cp dist/release-rules/SHA256SUMS "$STAGE/SHA256SUMS"
+          cd "$STAGE"
+          git init -b rules-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(rules): automated curated rules update ($(date -u +%Y-%m-%d))"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin rules-data
+
+      - name: Update rolling rules-latest release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: rules-latest
+          name: Neko Curated Rules & DNS Filter (Rolling)
+          make_latest: false
+          body: |
+            由 Neko 自动化清洗流水线每周采集、去重、折叠冗余子域、防误杀保护并按 Neko 规范重新编译发布的规则集与域名过滤名单：
+
+            - **51 项服务与地理 `.srs` 规则集**：支持按文件直下或分档压缩包下载
+              - `neko-srs-lite.tar.gz`（128MB+ 核心分流）
+              - `neko-srs-standard.tar.gz`（256MB+ 常用 AI / 流媒体 / 开发 / 社交）
+              - `neko-srs-full.tar.gz`（512MB+ 全量 51 项 + Neko 广告过滤）
+            - **Neko 精选域名过滤名单**：`neko-adblock.txt`（通用文本） / `neko-adblock.srs`（二进制规则集），基于 MIT 兼容开源数据源清洗并内置防误杀白名单
+            - **校验与元数据**：`rules-manifest.json`、`SHA256SUMS`
+          files: |
+            dist/release-rules/*.srs
+            dist/release-rules/neko-adblock.txt
+            dist/release-rules/neko-srs-*.tar.gz
+            dist/release-rules/rules-manifest.json
+            dist/release-rules/SHA256SUMS
+
+      - name: Notify on scheduled circuit-breaker / sync failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "[Alert] Weekly Curated Rules Sync Failed ($(date -u +%Y-%m-%d))" \
+            --body "Weekly rule sync was aborted (upstream error or anomaly circuit-breaker triggered). Previous known-good rules remain active. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true

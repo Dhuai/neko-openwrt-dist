@@ -1,0 +1,60 @@
+name: 缺陷反馈 (Bug Report)
+description: 反馈程序崩溃、分流异常、界面显示错乱或自愈体检误报等问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先在面板「健康体检中心」运行一次全面体检，并脱敏所有订阅链接、节点密码与公网 IP。
+  - type: input
+    id: version
+    attributes:
+      label: Neko 与 sing-box 版本
+      placeholder: 例如：Neko v0.0.1 / sing-box 1.14.8
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 路由器型号 / 架构 / OpenWrt 版本
+      placeholder: 例如：CMCC RAX3000M (aarch64_cortex-a53) / QWRT Linux 6.6 / 512MB RAM
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题所属模块
+      options:
+        - 概览与流量统计
+        - 订阅 / 节点 / 链式代理
+        - 服务分流与规则集
+        - 健康体检与自愈
+        - 安全鉴权与网络访问
+        - 安装包 (.ipk) / LuCI 集成
+        - Windows 桌面小组件
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 请按顺序说明触发该问题的操作步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为 vs 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志 / 体检输出（可选）
+      render: shell

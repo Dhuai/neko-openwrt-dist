@@ -1,0 +1,68 @@
+{
+  "schema": "neko-rule-overrides-v1",
+  "description": "Neko custom rule additions, conflict removals, and DNS adblock false-positive allowlist.",
+  "service_overrides": {
+    "geosite-google-gemini": {
+      "add_domain": [
+        "geminiweb-pa.clients6.google.com",
+        "waa-pa.clients6.google.com",
+        "signaler-pa.clients6.google.com"
+      ],
+      "add_domain_suffix": [],
+      "remove_domain": [],
+      "remove_domain_suffix": []
+    },
+    "geosite-github": {
+      "add_domain": [],
+      "add_domain_suffix": [
+        "ghcr.io"
+      ],
+      "remove_domain": [],
+      "remove_domain_suffix": []
+    },
+    "geosite-homebrew": {
+      "add_domain": [
+        "formulae.brew.sh"
+      ],
+      "add_domain_suffix": [],
+      "remove_domain": [],
+      "remove_domain_suffix": [
+        "ghcr.io"
+      ]
+    }
+  },
+  "adblock_allowlist": [
+    "weixin.qq.com",
+    "wx.qq.com",
+    "res.wx.qq.com",
+    "short.weixin.qq.com",
+    "mp.weixin.qq.com",
+    "alipay.com",
+    "alipayobjects.com",
+    "taobao.com",
+    "tmall.com",
+    "jd.com",
+    "12306.cn",
+    "apple.com",
+    "icloud.com",
+    "push.apple.com",
+    "mzstatic.com",
+    "windowsupdate.com",
+    "update.microsoft.com",
+    "msftconnecttest.com",
+    "msftncsi.com",
+    "connectivitycheck.gstatic.com",
+    "gstatic.com",
+    "github.com",
+    "githubusercontent.com",
+    "raw.githubusercontent.com",
+    "jsdelivr.net",
+    "cloudflare.com",
+    "cloudflare-dns.com",
+    "alidns.com",
+    "dnspod.cn",
+    "ntp.org",
+    "pool.ntp.org"
+  ],
+  "adblock_additions": []
+}
